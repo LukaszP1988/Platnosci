@@ -47,6 +47,23 @@ h1{font-size:27px;font-weight:700;margin:0;letter-spacing:.2px}
 .wcard .wrow{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:600;font-size:16px;padding:5px 0}
 .wcard .wrow small{font-weight:400}
 .wcard .wrow+.wrow{border-top:.5px solid var(--line)}
+.badge{margin-top:4px;font-size:11px;font-weight:700;border-radius:8px;padding:3px 8px;display:inline-block;white-space:nowrap}
+.b-late{background:#E24B4A;color:#fff}
+.b-pend{background:#EF9F27;color:#412402}
+.b-paid{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--on-accent)}
+.row.st-late{box-shadow:inset 0 0 0 1.5px #E24B4A;border-radius:16px}
+.row.st-pend{box-shadow:inset 0 0 0 1.5px #D9861C;border-radius:16px}
+.row.st-late .ic{color:var(--bad);background:rgba(226,75,74,.16)}
+#payActions{display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+#payActions .btn{margin-top:0}
+.btn.outline{background:none;border:1px solid var(--accent);color:var(--accent);box-shadow:none}
+.swrow{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.switch{width:52px;height:32px;border-radius:16px;border:0;background:#2A3A66;position:relative;cursor:pointer;flex:none;transition:background .2s}
+.switch i{position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .2s}
+.switch.on{background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 0 12px rgba(46,232,138,.4)}
+.switch.on i{left:23px}
+select{width:100%;font-size:16px;padding:10px 34px 10px 12px;border-radius:12px;border:.5px solid var(--line);background:var(--card2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232EE88A' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 10px center/18px no-repeat;color:var(--text);-webkit-appearance:none;appearance:none;min-height:44px;font-family:inherit}
+select option{background:#162244;color:#fff}
 .auto{margin-top:4px;font-size:11px;color:var(--accent);border:.5px solid var(--accent);border-radius:8px;padding:2px 7px;display:inline-block}
 .empty{text-align:center;color:var(--muted);padding:40px 20px;background:var(--card);border-radius:16px}
 nav{position:fixed;left:0;right:0;bottom:0;background:#101B3A;border-top:.5px solid var(--line);display:flex;justify-content:space-around;padding:10px 0 calc(10px + env(safe-area-inset-bottom));z-index:5}
@@ -140,6 +157,7 @@ input:focus{outline:none;border-color:var(--accent)}
 <div class="sheet-bg" id="sheetBg">
   <div class="sheet" role="dialog" aria-modal="true">
     <h2><span id="formTitle">Nowa płatność</span><button class="x" id="closeBtn" aria-label="Zamknij"><svg class="i"><use href="#i-x"/></svg></button></h2>
+    <div id="payActions"></div>
     <label for="fName">Nazwa</label>
     <input id="fName" placeholder="np. Netflix, czynsz, prąd" autocomplete="off">
     <div class="err" id="eName"></div>
@@ -156,7 +174,6 @@ input:focus{outline:none;border-color:var(--accent)}
     <label>Kategoria</label>
     <div class="chips" id="fCat"></div>
     <button class="btn" id="saveBtn">Zapisz</button>
-    <button class="btn ghost" id="sheetPayBtn" style="display:none">Oznacz najbliższą jako zapłaconą</button>
     <button class="btn danger" id="delBtn" style="display:none">Usuń płatność</button>
   </div>
 </div>
@@ -251,15 +268,26 @@ function whenText(d){
   return {txt:dateStr, cls:''};
 }
 
+function status(p){
+  if (p.auto) return 'auto';
+  const diff = daysBetween(today(), nextDue(p));
+  if (diff < 0) return 'late';
+  if (diff <= 7) return 'pend';
+  if (p.paidLog && p.paidLog.length) return 'paid';
+  return 'none';
+}
+function fmtShort(iso){ const d = parseD(iso); return d.getDate()+' '+MONTHS[d.getMonth()]; }
 function rowHTML(p, opts={}){
-  const c = cat(p.cat), d = opts.date || nextDue(p), w = whenText(d);
+  const c = cat(p.cat), d = opts.date || nextDue(p), w = {...whenText(d)};
   const diff = daysBetween(today(), d);
-  const showPay = !opts.date && !p.auto;
-  const autoTag = p.auto && !opts.date ? `<div class="auto">auto</div>` : '';
-  return `<div class="row" data-id="${p.id}">
+  const st = opts.date ? '' : status(p);
+  const badge = {auto:`<div class="auto">auto</div>`, late:`<div class="badge b-late">Niezapłacone</div>`, pend:`<div class="badge b-pend">Oczekuje na płatność</div>`, paid:`<div class="badge b-paid">Zapłacone ✓</div>`}[st] || '';
+  if (st === 'late') w.txt = 'Termin minął · ' + w.txt.split(' · ').pop();
+  const whenHTML = opts.date ? freqLabel(p) : st === 'paid' ? 'Następna: ' + esc(w.txt.split(' · ').pop()) : esc(w.txt)+(w.cls||diff<=7?'':' · '+freqLabel(p));
+  return `<div class="row${st==='late'?' st-late':st==='pend'?' st-pend':''}" data-id="${p.id}">
     <div class="ic">${svg(c.ic)}</div>
-    <div class="mid"><div class="name">${esc(p.name)}</div><div class="when ${opts.date?'':w.cls}">${opts.date ? freqLabel(p) : esc(w.txt)+(w.cls||diff<=7?'':' · '+freqLabel(p))}</div></div>
-    <div class="right"><div class="amt">${money(p.amount)}</div>${showPay?`<button class="pay${diff>7?' soft':''}" data-pay="${p.id}">Zapłacone</button>`:autoTag}</div>
+    <div class="mid"><div class="name">${esc(p.name)}</div><div class="when ${opts.date||st==='paid'?'':w.cls}">${whenHTML}</div></div>
+    <div class="right"><div class="amt">${money(p.amount)}</div>${badge}</div>
   </div>`;
 }
 
@@ -332,10 +360,17 @@ function sumView(){
   }
   h += `<div class="sec">Twoje imię</div>
   <div class="list" style="padding:12px 14px"><input id="nameInput" maxlength="30" value="${esc(userName())}" placeholder="Imię do powitania"></div>`;
+  const al = alarmCfg();
+  const times = []; for (let m = 360; m <= 1320; m += 30) times.push(String(Math.floor(m/60))+':'+String(m%60).padStart(2,'0'));
   h += `<div class="sec">Powiadomienia</div>
-  <div class="list" style="padding:4px 14px 14px">
-    <p class="hint" style="margin:10px 0 0">Dodaje wszystkie płatności do Kalendarza w telefonie jako powtarzające się wydarzenia z alarmem dzień wcześniej o 9:00. Powiadomienia przyjdą nawet przy zamkniętej aplikacji. Po dodaniu nowych płatności zrób to ponownie: kalendarz może wtedy pokazać starsze wpisy podwójnie, więc najlepiej usunąć poprzednie.</p>
-    <button class="btn" id="icsBtn">Dodaj przypomnienia do kalendarza</button>
+  <div class="list" style="padding:14px">
+    <div class="swrow"><span>Alarm w kalendarzu</span><button class="switch${al.on?' on':''}" id="alarmSw" role="switch" aria-checked="${al.on}" aria-label="Alarm w kalendarzu"><i></i></button></div>
+    ${al.on ? `<div class="two" style="margin-top:12px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
+      <div><label for="alWhen" style="margin-top:0">Kiedy</label><select id="alWhen"><option value="same"${al.when==='same'?' selected':''}>W dniu płatności</option><option value="before"${al.when==='before'?' selected':''}>Dzień wcześniej</option></select></div>
+      <div><label for="alTime" style="margin-top:0">O której</label><select id="alTime">${times.map(t=>`<option value="${t}"${t===al.time?' selected':''}>${t}</option>`).join('')}</select></div>
+    </div>` : ''}
+    <p class="hint" style="margin:10px 0 0">${al.on ? (al.when==='before' ? 'Alarm 1 dzień przed płatnością o '+al.time+'.' : 'Alarm w dniu płatności o '+al.time+'.') : 'W kalendarzu pojawią się same płatności, bez powiadomień.'}</p>
+    <button class="btn" id="icsBtn">Dodaj płatności do kalendarza</button>
   </div>`;
   h += `<div class="sec">Kopia zapasowa</div>
   <div class="list" style="padding:4px 14px 14px">
@@ -352,7 +387,7 @@ function drawChips(){
   document.getElementById('fFreq').innerHTML = FREQS.map(f=>`<button class="chip${f.id===fFreq?' on':''}" data-freq="${f.id}">${f.name}</button>`).join('');
   document.getElementById('fCat').innerHTML = CATS.map(c=>`<button class="chip${c.id===fCat?' on':''}" data-cat="${c.id}">${svg(c.ic)}${c.name}</button>`).join('');
   document.getElementById('fPay').innerHTML = `<button class="chip${!fAuto?' on':''}" data-auto="0">Płacę ręcznie</button><button class="chip${fAuto?' on':''}" data-auto="1">Automatyczna</button>`;
-  document.getElementById('payHint').textContent = fAuto ? 'Np. polecenie zapłaty, stałe zlecenie albo karta. Po terminie płatność sama przechodzi na kolejny okres.' : 'Po zapłaceniu stukasz „Zapłacone”. Do tego czasu płatność wisi jako zaległa.';
+  document.getElementById('payHint').textContent = fAuto ? 'Np. polecenie zapłaty, stałe zlecenie albo karta. Po terminie płatność sama przechodzi na kolejny okres.' : 'Na 7 dni przed terminem pojawi się „Oczekuje na płatność”. Po zapłaceniu stuknij płatność i wybierz „Oznacz jako zapłacone”.';
   document.getElementById('customWrap').style.display = fFreq === 'custom' ? 'block' : 'none';
 }
 function clearErr(){ ['eName','eAmt','eDate','eN'].forEach(i=>document.getElementById(i).textContent=''); }
@@ -369,9 +404,7 @@ function openForm(p){
     fCat = p.cat; fAuto = !!p.auto;
   } else { fFreq = 'm1'; fCat = 'inne'; fAuto = false; document.getElementById('fN').value = 2; }
   document.getElementById('delBtn').style.display = p ? 'block' : 'none';
-  const sp = document.getElementById('sheetPayBtn');
-  sp.style.display = p && !p.auto ? 'block' : 'none';
-  if (p && !p.auto) sp.textContent = 'Zapłacone (termin ' + whenText(nextDue(p)).txt.split(' · ').pop() + ')';
+  renderPayActions(p);
   drawChips();
   document.getElementById('sheetBg').classList.add('open');
 }
@@ -395,7 +428,7 @@ function saveForm(){
   const start = parseD(date);
   const paidUntil = fmtISO(new Date(start.getFullYear(), start.getMonth(), start.getDate()-1));
   const rec = {id: editing ? editing.id : Date.now().toString(36)+Math.random().toString(36).slice(2,6), name, amount: Math.round(amt*100)/100, unit, n, cat: fCat, auto: fAuto, start: date, paidUntil};
-  if (editing && editing.unit === unit && editing.n === n && date === fmtISO(nextDue(editing))) { rec.start = editing.start; rec.paidUntil = editing.paidUntil; }
+  if (editing && editing.unit === unit && editing.n === n && date === fmtISO(nextDue(editing))) { rec.start = editing.start; rec.paidUntil = editing.paidUntil; if (editing.paidLog) rec.paidLog = editing.paidLog; }
   if (editing) items = items.map(p => p.id === editing.id ? rec : p); else items.push(rec);
   save(); closeForm(); render();
 }
@@ -403,10 +436,18 @@ function saveForm(){
 /* actions */
 function markPaid(id){
   const p = items.find(x => x.id === id); if (!p) return;
-  const prev = p.paidUntil;
-  p.paidUntil = fmtISO(nextDue(p));
-  save(); render();
-  showToast(`${p.name}: następna płatność ${whenText(nextDue(p)).txt.split(' · ').pop()}`, () => { p.paidUntil = prev; save(); render(); });
+  const due = fmtISO(nextDue(p));
+  p.paidLog = (p.paidLog || []).concat({prev: p.paidUntil, due, at: fmtISO(today())}).slice(-24);
+  p.paidUntil = due;
+  save(); render(); renderWelcome();
+  showToast(`${p.name}: zapłacone ✓`, () => undoPaid(id, true));
+}
+function undoPaid(id, quiet){
+  const p = items.find(x => x.id === id); if (!p || !p.paidLog || !p.paidLog.length) return;
+  const last = p.paidLog.pop();
+  p.paidUntil = last.prev;
+  save(); render(); renderWelcome();
+  if (!quiet) showToast(`${p.name}: cofnięto oznaczenie`);
 }
 function showToast(msg, undoFn){
   const t = document.getElementById('toast');
@@ -430,7 +471,18 @@ async function exportData(){
 }
 function icsEsc(s){ return String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n'); }
 function icsDate(d){ return fmtISO(d).replace(/-/g,''); }
+const ALARM_KEY = 'platnosci.alarm';
+function alarmCfg(){ let c = {}; try { c = JSON.parse(localStorage.getItem(ALARM_KEY)) || {}; } catch(e){} return {on: !!c.on, when: c.when === 'same' ? 'same' : 'before', time: /^\d{1,2}:\d{2}$/.test(c.time||'') ? c.time : '9:00'}; }
+function setAlarm(ch){ const c = Object.assign(alarmCfg(), ch); try { localStorage.setItem(ALARM_KEY, JSON.stringify(c)); } catch(e){} render(); }
+function alarmTrigger(c){
+  const [h, m] = c.time.split(':').map(Number);
+  let mins = h*60 + m, sign = '';
+  if (c.when === 'before'){ mins = 24*60 - mins; sign = '-'; }
+  const H = Math.floor(mins/60), M = mins % 60;
+  return sign + 'PT' + (H ? H+'H' : '') + (M ? M+'M' : '') + (!H && !M ? '0M' : '');
+}
 function buildICS(){
+  const al = alarmCfg();
   const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Platnosci//PL','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Płatności'];
   items.forEach(p => {
@@ -447,8 +499,8 @@ function buildICS(){
       'SUMMARY:'+icsEsc(title),
       'DESCRIPTION:'+icsEsc((p.auto ? 'Płatność automatyczna – sprawdź, czy na koncie są środki.' : 'Pamiętaj o zapłacie.') + ' ' + cat(p.cat).name + ', ' + freqLabel(p) + '.'),
       'TRANSP:TRANSPARENT',
-      'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc('Jutro: '+p.name+' '+money(p.amount)),'TRIGGER:-PT15H','END:VALARM',
       'END:VEVENT');
+    if (al.on) L.splice(L.length-1, 0, 'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc((al.when==='before'?'Jutro: ':'Dzisiaj: ')+p.name+' '+money(p.amount)),'TRIGGER:'+alarmTrigger(al),'END:VALARM');
   });
   L.push('END:VCALENDAR');
   return L.join('\r\n') + '\r\n';
@@ -469,7 +521,7 @@ function importData(file){
       const arr = Array.isArray(data) ? data : data.items;
       if (!Array.isArray(arr)) throw 0;
       const clean = arr.filter(p => p && typeof p.name === 'string' && p.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.start) && (p.unit==='m'||p.unit==='w') && p.n >= 1)
-        .map(p => ({id:String(p.id||Date.now().toString(36)+Math.random().toString(36).slice(2,6)), name:p.name.slice(0,80), amount:+p.amount, unit:p.unit, n:+p.n, cat:CATS.some(c=>c.id===p.cat)?p.cat:'inne', auto:!!p.auto, start:p.start, paidUntil:/^\d{4}-\d{2}-\d{2}$/.test(p.paidUntil||'')?p.paidUntil:null}));
+        .map(p => ({id:String(p.id||Date.now().toString(36)+Math.random().toString(36).slice(2,6)), name:p.name.slice(0,80), amount:+p.amount, unit:p.unit, n:+p.n, cat:CATS.some(c=>c.id===p.cat)?p.cat:'inne', auto:!!p.auto, start:p.start, paidUntil:/^\d{4}-\d{2}-\d{2}$/.test(p.paidUntil||'')?p.paidUntil:null, paidLog:Array.isArray(p.paidLog)?p.paidLog.filter(l=>l&&/^\d{4}-\d{2}-\d{2}$/.test(l.at||'')&&/^\d{4}-\d{2}-\d{2}$/.test(l.due||'')).map(l=>({prev:/^\d{4}-\d{2}-\d{2}$/.test(l.prev||'')?l.prev:null,due:l.due,at:l.at})).slice(-24):[]}));
       if (!confirm(`Wczytać ${clean.length} płatności? Obecna lista zostanie zastąpiona.`)) return;
       items = clean; save(); render(); showToast('Wczytano kopię');
     } catch(e){ alert('To nie wygląda na plik kopii z tej aplikacji.'); }
@@ -483,7 +535,22 @@ document.getElementById('addBtn').onclick = () => openForm();
 document.getElementById('closeBtn').onclick = closeForm;
 document.getElementById('sheetBg').addEventListener('click', e => { if (e.target.id === 'sheetBg') closeForm(); });
 document.getElementById('saveBtn').onclick = saveForm;
-document.getElementById('sheetPayBtn').onclick = () => { if (!editing) return; const id = editing.id; closeForm(); markPaid(id); };
+function renderPayActions(p){
+  const el = document.getElementById('payActions');
+  if (!p || p.auto){ el.innerHTML = ''; return; }
+  const st = status(p), due = fmtShort(fmtISO(nextDue(p)));
+  const log = p.paidLog || [];
+  let h = '';
+  if (st === 'paid') h += `<button class="btn outline" data-act="pay">Zapłać z góry: ${esc(due)}</button>`;
+  else h += `<button class="btn" data-act="pay">Oznacz jako zapłacone · ${esc(due)}</button>`;
+  if (log.length){ const last = log[log.length-1]; h += `<button class="btn ghost" data-act="undo">Cofnij zapłatę z ${esc(fmtShort(last.at))}</button>`; }
+  el.innerHTML = h;
+}
+document.getElementById('payActions').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b || !editing) return;
+  const id = editing.id; closeForm();
+  if (b.dataset.act === 'pay') markPaid(id); else undoPaid(id);
+});
 document.getElementById('delBtn').onclick = () => {
   if (!editing) return;
   const removed = editing, idx = items.findIndex(p => p.id === removed.id);
@@ -500,9 +567,14 @@ document.getElementById('view').addEventListener('click', e => {
   const nav = e.target.closest('[data-cal]'); if (nav){ calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + Number(nav.dataset.cal), 1); calSel = null; render(); return; }
   const day = e.target.closest('[data-day]'); if (day){ const d = Number(day.dataset.day); calSel = calSel === d ? null : d; render(); return; }
   if (e.target.closest('#icsBtn')){ exportICS(); return; }
+  if (e.target.closest('#alarmSw')){ setAlarm({on: !alarmCfg().on}); return; }
   if (e.target.closest('#exportBtn')){ exportData(); return; }
   if (e.target.closest('#importBtn')){ document.getElementById('importFile').click(); return; }
   const row = e.target.closest('.row[data-id]'); if (row){ const p = items.find(x => x.id === row.dataset.id); if (p) openForm(p); }
+});
+document.getElementById('view').addEventListener('change', e => {
+  if (e.target.id === 'alWhen') setAlarm({when: e.target.value});
+  if (e.target.id === 'alTime') setAlarm({time: e.target.value});
 });
 document.getElementById('view').addEventListener('input', e => { if (e.target.id === 'nameInput'){ try { localStorage.setItem(NAME_KEY, e.target.value.trim()); } catch(_){} renderWelcome(); } });
 document.getElementById('importFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) importData(f); e.target.value = ''; });
