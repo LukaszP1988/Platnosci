@@ -155,7 +155,6 @@ input:focus{outline:none;border-color:var(--accent)}
   <div class="wbox">
     <h2 id="wTitle">Witaj!</h2>
     <p>Twoje stałe płatności pod kontrolą</p>
-    <div id="wNext"></div>
     <button class="btn" id="enterBtn">WEJDŹ</button>
   </div>
 </div>
@@ -696,18 +695,6 @@ function userName(){ try { return localStorage.getItem(NAME_KEY) || ''; } catch(
 function renderWelcome(){
   const n = userName().trim();
   document.getElementById('wTitle').textContent = n ? 'Witaj, ' + n + '!' : 'Witaj!';
-  const el = document.getElementById('wNext');
-  if (!items.length){ el.innerHTML = `<div class="wcard"><small>Zacznij od dodania pierwszej płatności</small></div>`; return; }
-  /* tylko nadchodzące terminy, bez zaległych */
-  const t = today(), plus = n => new Date(t.getFullYear(), t.getMonth(), t.getDate()+n);
-  const upcoming = n => items.flatMap(p => entriesIn(p, t, plus(n))).filter(e => !isPaid(e)).sort((a,b) => a.d - b.d);
-  let soon = upcoming(7);
-  const title = soon.length ? 'Do zapłaty w ciągu 7 dni' : 'Najbliższa płatność';
-  if (!soon.length) soon = upcoming(2000).slice(0, 1);
-  if (!soon.length){ el.innerHTML = ''; return; }
-  const shown = soon.slice(0, 3), more = soon.length - shown.length;
-  const rows = shown.map(e => `<div class="wrow"><span>${esc(e.p.name)} <small>· ${esc(whenText(e.d).txt.split(' · ')[0].toLowerCase())}</small></span><span class="wamt">${money(e.amount)}</span></div>`).join('');
-  el.innerHTML = `<div class="wcard"><small>${title}</small>${rows}${more > 0 ? `<small style="display:block;margin-top:4px">i jeszcze ${more}</small>` : ''}</div>`;
 }
 renderWelcome();
 document.getElementById('enterBtn').onclick = () => document.getElementById('welcome').classList.add('hide');
